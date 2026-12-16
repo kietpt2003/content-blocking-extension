@@ -84,7 +84,10 @@ export function isYouTubeApi(value, base) {
     return (
       ['http:', 'https:'].includes(url.protocol) &&
       (url.hostname === 'youtube.com' || url.hostname.endsWith('.youtube.com')) &&
-      /^\/youtubei\/v1\/(player|next|browse|get_watch)(?:\/|$)/.test(url.pathname)
+      // Navigation can prefetch the next player's response before /player runs.
+      /^\/youtubei\/v1\/(player|next|browse|get_watch|navigation\/resolve_url)(?:\/|$)/.test(
+        url.pathname,
+      )
     );
   } catch {
     return false;

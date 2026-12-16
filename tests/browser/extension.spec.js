@@ -734,6 +734,42 @@ test('YouTube get_watch ads are filtered before the caller reads the response', 
     });
 });
 
+test('YouTube navigation prefetch ads are removed before opening the next video', async () => {
+  const page = await context.newPage();
+  const body = {
+    endpoint: {
+      watchEndpoint: {
+        videoId: 'next-video',
+        playlistId: 'keep-queue',
+        unserializedPrefetchData: {
+          playerResponse: {
+            adPlacements: [{ adSlotRenderer: {} }],
+            playerAds: [{}],
+            adSlots: [{}],
+            streamingData: { formats: ['keep-media'] },
+          },
+        },
+      },
+    },
+  };
+  await page.route('https://www.youtube.com/**', (route) =>
+    route.request().url().includes('/youtubei/v1/navigation/resolve_url')
+      ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) })
+      : route.fulfill({ contentType: 'text/html', body: '<p>Navigation</p>' }),
+  );
+  await page.goto('https://www.youtube.com/watch?v=prefetch');
+  const read = () =>
+    page.evaluate(async () => (await fetch('/youtubei/v1/navigation/resolve_url')).json());
+  const expected = structuredClone(body);
+  const player = expected.endpoint.watchEndpoint.unserializedPrefetchData.playerResponse;
+  delete player.adPlacements;
+  delete player.playerAds;
+  delete player.adSlots;
+  expect(await read()).toEqual(expected);
+  await setSettings({ youtubeData: false });
+  await expect.poll(read).toEqual(body);
+});
+
 test('early JSON hook stays absent when disabled or excluded by policy', async () => {
   for (const patch of [
     { youtubeData: false },

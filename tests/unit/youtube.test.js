@@ -39,6 +39,8 @@ test('YouTube API matcher does not touch media, unrelated hosts or lookalikes', 
   assert(!isYouTubeApi('/youtubei/v1/player-other', 'https://www.youtube.com'));
   assert(isYouTubeApi('/youtubei/v1/get_watch?prettyPrint=false', 'https://www.youtube.com'));
   assert(!isYouTubeApi('/youtubei/v1/get_watch-other', 'https://www.youtube.com'));
+  assert(isYouTubeApi('/youtubei/v1/navigation/resolve_url', 'https://www.youtube.com'));
+  assert(!isYouTubeApi('/youtubei/v1/navigation/resolve_url-other', 'https://www.youtube.com'));
 });
 
 test('deep data fails without modifying the source', () => {
