@@ -1,4 +1,6 @@
 const AD_KEYS = new Set(['adPlacements', 'playerAds', 'adSlots']);
+// A playlist response can exceed 50,000 values even with fewer than 100 tracks.
+const MAX_VISITED = 250000;
 const AD_RENDERERS = new Set([
   'adSlotRenderer',
   'displayAdRenderer',
@@ -10,7 +12,7 @@ export function pruneYouTubeAds(value) {
   let removed = 0;
   let visited = 0;
   function visit(node, depth = 0) {
-    if (++visited > 50000 || depth > 100) throw new Error('JSON quá lớn để lọc.');
+    if (++visited > MAX_VISITED || depth > 100) throw new Error('JSON quá lớn để lọc.');
     if (Array.isArray(node)) {
       return node
         .filter((item) => {
@@ -47,7 +49,7 @@ export function pruneYouTubeAdsInPlace(value) {
   const seen = new WeakSet();
   let visited = 0;
   function visit(node, depth = 0) {
-    if (++visited > 50000 || depth > 100) throw new Error('JSON quá lớn để lọc.');
+    if (++visited > MAX_VISITED || depth > 100) throw new Error('JSON quá lớn để lọc.');
     if (!node || typeof node !== 'object' || seen.has(node)) return;
     seen.add(node);
     if (Array.isArray(node)) {

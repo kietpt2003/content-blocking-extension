@@ -77,3 +77,27 @@ test('initial data planning failure does not partially strip earlier fields', ()
   assert.deepEqual(input.playerAds, [1]);
   assert.deepEqual(input.nested.adSlots, [2]);
 });
+
+test('large playlist data is pruned through both copy and initial-data paths', () => {
+  const input = {
+    contents: Array.from({ length: 18000 }, (_, id) => ({ videoRenderer: { id } })),
+    playerResponse: { adPlacements: [1], streamingData: { formats: ['keep'] } },
+  };
+  const result = pruneYouTubeAds(input);
+  assert.equal(result.removed, 1);
+  assert.equal(result.value.playerResponse.adPlacements, undefined);
+  assert.deepEqual(input.playerResponse.adPlacements, [1]);
+  const contents = input.contents;
+  assert.equal(pruneYouTubeAdsInPlace(input), 1);
+  assert.equal(input.contents, contents);
+  assert.equal(input.contents.at(-1).videoRenderer.id, 17999);
+  assert.equal(input.playerResponse.adPlacements, undefined);
+  assert.deepEqual(input.playerResponse.streamingData.formats, ['keep']);
+});
+
+test('the expanded traversal budget still rejects excessive data without partial mutation', () => {
+  const input = { adSlots: [1], contents: Array(250000).fill(null) };
+  assert.throws(() => pruneYouTubeAds(input));
+  assert.throws(() => pruneYouTubeAdsInPlace(input));
+  assert.deepEqual(input.adSlots, [1]);
+});

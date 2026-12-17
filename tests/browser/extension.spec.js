@@ -734,6 +734,79 @@ test('YouTube get_watch ads are filtered before the caller reads the response', 
     });
 });
 
+test('large playlist get_watch responses are filtered across repeated track changes', async () => {
+  const page = await context.newPage();
+  let track = 0;
+  const bodyFor = (id) => [
+    {
+      playerResponse: {
+        videoDetails: { videoId: `track-${id}` },
+        adPlacements: [{ adSlotRenderer: {} }],
+        playerAds: [{}],
+        adSlots: [{}],
+        streamingData: { formats: ['keep-media'] },
+      },
+      response: {
+        playlistId: 'keep-queue',
+        // Real playlist /get_watch responses exceed both the old 2 MiB
+        // body limit and the old 50,000-value traversal budget.
+        contents: Array.from({ length: 18000 }, (_, index) => ({
+          videoRenderer: { videoId: `queued-${index}`, title: 'Music '.repeat(20) },
+        })),
+      },
+    },
+  ];
+  expect(JSON.stringify(bodyFor(0)).length).toBeGreaterThan(2 * 1024 * 1024);
+  await page.route('https://www.youtube.com/**', (route) =>
+    route.request().url().includes('/youtubei/v1/get_watch')
+      ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(bodyFor(++track)) })
+      : route.fulfill({ contentType: 'text/html', body: '<p>Large playlist</p>' }),
+  );
+  await page.goto('https://www.youtube.com/watch?v=track-0&list=keep-queue');
+  for (const transport of ['fetch', 'xhr', 'fetch']) {
+    const result = await page.evaluate(async (transport) => {
+      const url = '/youtubei/v1/get_watch?prettyPrint=false';
+      const body =
+        transport === 'fetch'
+          ? await (await fetch(url)).json()
+          : await new Promise((resolve, reject) => {
+              const xhr = new XMLHttpRequest();
+              xhr.open('POST', url);
+              xhr.onload = () => resolve(JSON.parse(xhr.responseText));
+              xhr.onerror = reject;
+              xhr.send();
+            });
+      const { playerResponse, response } = body[0];
+      window.ytInitialData = body;
+      return {
+        playerResponse,
+        playlistId: response.playlistId,
+        count: response.contents.length,
+        last: response.contents.at(-1).videoRenderer.videoId,
+      };
+    }, transport);
+    expect(result).toEqual({
+      playerResponse: {
+        videoDetails: { videoId: `track-${track}` },
+        streamingData: { formats: ['keep-media'] },
+      },
+      playlistId: 'keep-queue',
+      count: 18000,
+      last: 'queued-17999',
+    });
+  }
+  const status = await youtubeStatus();
+  expect(status.youtube.unsupported).toBe(0);
+  await setSettings({ youtubeData: false });
+  expect(
+    await page.evaluate(
+      async () =>
+        (await (await fetch('/youtubei/v1/get_watch')).json())[0].playerResponse.adPlacements
+          .length,
+    ),
+  ).toBe(1);
+});
+
 test('YouTube navigation prefetch ads are removed before opening the next video', async () => {
   const page = await context.newPage();
   const body = {
@@ -1104,6 +1177,49 @@ test('YouTube dismisses ad blocker dialogs without choosing Allow ads and preser
   await expect(page.locator('tp-yt-iron-overlay-backdrop')).toBeVisible();
   await setSettings({ cosmetic: false });
   await expect(page.locator('#new-warning')).toBeVisible();
+});
+
+test('YouTube hides Premium offers, declines safely and preserves ordinary Premium content', async () => {
+  const page = await fixture(
+    'https://www.youtube.com/watch?v=premium-offer',
+    `<ytd-mealbar-promo-renderer id="promo">YouTube Premium
+      Get YouTube without the ads
+      <button onclick="window.declined = true">No thanks</button>
+      <button onclick="window.subscribed = true">1 month free</button>
+    </ytd-mealbar-promo-renderer>
+    <div role="dialog" id="share">Share YouTube Premium review</div>
+    <ytd-comment-renderer id="comment">YouTube Premium Get YouTube without the ads No thanks</ytd-comment-renderer>`,
+  );
+  await expect(page.locator('#promo')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.declined)).toBe(true);
+  expect(await page.evaluate(() => window.subscribed)).toBeUndefined();
+  await expect(page.locator('#share')).toBeVisible();
+  await expect(page.locator('#comment')).toBeVisible();
+  await setSettings({ cosmetic: false });
+  await expect(page.locator('#promo')).toBeVisible();
+  await setSettings();
+  await expect(page.locator('#promo')).toBeHidden();
+  await page.locator('#promo').evaluate((node) => {
+    node.textContent = 'Saved to playlist';
+  });
+  await expect(page.locator('#promo')).toBeVisible();
+  await page.evaluate(() => {
+    document.querySelector('#share').remove();
+    document.body.style.overflow = 'hidden';
+    const backdrop = document.createElement('tp-yt-iron-overlay-backdrop');
+    backdrop.textContent = 'Backdrop';
+    document.body.append(backdrop);
+    const dialog = document.createElement('div');
+    dialog.id = 'offer';
+    dialog.setAttribute('role', 'dialog');
+    dialog.innerHTML =
+      'YouTube Premium Không có quảng cáo <button>Không, cảm ơn</button><button onclick="window.subscribed = true">1 tháng miễn phí</button>';
+    document.body.append(dialog);
+  });
+  await expect(page.locator('#offer')).toBeHidden();
+  await expect(page.locator('tp-yt-iron-overlay-backdrop')).toBeHidden();
+  await expect(page.locator('body')).toHaveCSS('overflow', 'auto');
+  expect(await page.evaluate(() => window.subscribed)).toBeUndefined();
 });
 
 test('YouTube prompt logic leaves other hosts and hidden idle templates untouched', async () => {

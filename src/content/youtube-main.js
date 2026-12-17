@@ -2,7 +2,9 @@ import { version } from '../../package.json';
 import { YouTubeStartup } from './youtube-startup.js';
 import { isYouTubeApi, pruneYouTubeAds, pruneYouTubeAdsInPlace } from '../core/youtube-json.js';
 
-const LIMIT = 2 * 1024 * 1024;
+// Playlist get_watch bundles the player with a large queue (observed >2.8 MB).
+// Keep a bounded read without bypassing ad filtering on ordinary playlists.
+const LIMIT = 8 * 1024 * 1024;
 // This script is registered only while JSON filtering is allowed by policy.
 // Start before inline player bootstrap instead of waiting for async settings.
 let enabled = true;

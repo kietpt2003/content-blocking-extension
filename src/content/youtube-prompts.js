@@ -5,6 +5,9 @@ const SURFACES = [
   'ytd-enforcement-message-view-model',
   'yt-enforcement-message-view-model',
   'ytd-enforcement-message-renderer',
+  'ytd-mealbar-promo-renderer',
+  'yt-mealbar-promo-renderer',
+  'yt-mealbar-promo-view-model',
   'yt-confirm-dialog-renderer',
   'ytd-confirm-dialog-renderer',
   'tp-yt-paper-dialog',
@@ -26,6 +29,13 @@ const SURFACES = [
 const DIALOGS = 'tp-yt-paper-dialog, dialog, [role="dialog"]';
 const ENFORCEMENT =
   'ytd-enforcement-message-view-model, yt-enforcement-message-view-model, ytd-enforcement-message-renderer';
+const PREMIUM_PROMOS =
+  'ytd-mealbar-promo-renderer, yt-mealbar-promo-renderer, yt-mealbar-promo-view-model';
+const PREMIUM = /(?:YouTube|Music)\s+Premium/iu;
+const PREMIUM_OFFER =
+  /(?:without (?:the )?ads|ad[- ]free|\d+\s+months? free|không (?:có )?quảng cáo|tháng miễn phí|dùng thử|无广告|無廣告|免费试用|免費試用)/iu;
+const DECLINE_PREMIUM =
+  /^(?:no thanks|not now|không,? cảm ơn|để sau|不用了|不，谢谢|不，謝謝|暂不|暫不)$/iu;
 const INTERRUPTIONS =
   /(?:experiencing interruptions?\??|bạn (?:đang )?gặp (?:phải )?(?:sự cố )?gián đoạn)/iu;
 const AD_BLOCKER =
@@ -38,6 +48,17 @@ const DISMISS =
 export function youtubePromptKind(element) {
   if (element.matches(ENFORCEMENT)) return 'ad-blocker';
   const text = (element.textContent || '').replace(/\s+/gu, ' ').trim();
+  if (
+    PREMIUM.test(text) &&
+    (element.matches(PREMIUM_PROMOS) ||
+      (PREMIUM_OFFER.test(text) &&
+        [...element.querySelectorAll('button, [role="button"]')].some((button) =>
+          DECLINE_PREMIUM.test(
+            (button.getAttribute('aria-label') || button.textContent || '').trim(),
+          ),
+        )))
+  )
+    return 'premium';
   if (isYouTubeIdleText(text)) return 'idle';
   if (AD_BLOCKER.test(text)) return 'ad-blocker';
   if (INTERRUPTIONS.test(text)) return 'interruptions';
@@ -171,6 +192,8 @@ export class YouTubePrompts {
       } else if (kind === 'ad-blocker') {
         // Only dismiss/close; never choose Allow ads, sign-in or Premium actions.
         this.click(surface, DISMISS, /^(?:close|dismiss|đóng)$/iu);
+      } else if (kind === 'premium') {
+        this.click(surface, DISMISS, DECLINE_PREMIUM);
       }
       // Keep the node alive: YouTube can still finish its dialog lifecycle.
       this.hide(target, kind, surface);
